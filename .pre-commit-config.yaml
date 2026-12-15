@@ -3,6 +3,7 @@ repos:
     rev: v5.0.0
     hooks:
       - id: check-added-large-files
+        args: [ --enforce-all ]
       - id: detect-private-key
       - id: trailing-whitespace
   - repo: https://github.com/astral-sh/ruff-pre-commit
