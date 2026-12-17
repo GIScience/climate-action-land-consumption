@@ -97,45 +97,46 @@ build_staging:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
   before_script:
     - export REGISTRY_AUTH_FILE="$(mktemp -d)/auth.json"
-    - echo "$CI_DOCKER_TOKEN" | buildah login -u "$CI_DOCKER_USER" --password-stdin "$REGISTRY_URL"
+    - buildah login -u ${CI_DOCKER_USER} --password ${CI_DOCKER_TOKEN} ${REGISTRY_URL}
   script:
+    - echo $CI_COMMIT_SHORT_SHA
     - |
-        buildah build \
-          --layers \
-          --cache-from=${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}-buildcache \
-          --cache-to=${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}-buildcache \
-          --tag ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:staging \
-          --tag ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:devel \
-          .
-    - buildah push ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:staging
-    - buildah push ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:devel
-  after_script:
-    - buildah logout --all || true
-
+      buildah build \
+        --layers \
+        --build-arg "CI_COMMIT_SHORT_SHA=${CI_COMMIT_SHORT_SHA}" \
+        --cache-from ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}-buildcache \
+        --cache-to ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}-buildcache \
+        --platform linux/amd64 \
+        --tag ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:devel \
+        --tag ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:staging \
+        .
+    - |
+      buildah push \
+        ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:devel \
+        ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:staging
 
 build_release:
-    stage: build
-    tags: [buildah]
-    rules:
-        - if: $CI_COMMIT_TAG
-    variables:
-        KUBERNETES_CPU_REQUEST: '1'
-        KUBERNETES_CPU_LIMIT: '2'
-        KUBERNETES_MEMORY_REQUEST: '2Gi'
-        KUBERNETES_MEMORY_LIMIT: '4Gi'
-    before_script:
-        - export REGISTRY_AUTH_FILE="$(mktemp -d)/auth.json"
-        - echo "$CI_DOCKER_TOKEN" | buildah login -u "$CI_DOCKER_USER" --password-stdin "$REGISTRY_URL"
-    script:
-        - |
-            buildah build \
-                --layers \
-                --tag ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:${CI_COMMIT_TAG} \
-                .
-        - buildah push ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:${CI_COMMIT_TAG}
-    after_script:
-        - buildah logout --all || true
-
+  stage: build
+  tags: [ buildah ]
+  rules:
+    - if: $CI_COMMIT_TAG
+  variables:
+      KUBERNETES_CPU_REQUEST: '1'
+      KUBERNETES_CPU_LIMIT: '2'
+      KUBERNETES_MEMORY_REQUEST: '2Gi'
+      KUBERNETES_MEMORY_LIMIT: '4Gi'
+  before_script:
+    - export REGISTRY_AUTH_FILE="$(mktemp -d)/auth.json"
+    - buildah login -u ${CI_DOCKER_USER} --password ${CI_DOCKER_TOKEN} ${REGISTRY_URL}
+  script:
+    - |
+      buildah build \
+        --platform linux/amd64 \
+        --tag ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:${CI_COMMIT_TAG} \
+        .
+    - |
+      buildah push \
+        ${REGISTRY_URL}/${GROUP_NAME}/${CI_PROJECT_NAME}:${CI_COMMIT_TAG}
 
 deploy_staging:
   stage: deploy
@@ -148,8 +149,8 @@ deploy_staging:
   script:
     - |
       argocd app actions \
-        run ca-staging/${ARGOCD_STAGING_APPLICATION_NAME} \
+        run ${K8S_STAGING_NAMESPACE}/${ARGOCD_STAGING_APPLICATION_NAME} \
         restart --kind Deployment \
         --server ${ARGOCD_SERVER} \
         --auth-token ${ARGOCD_AUTH_TOKEN}\
-        --resource-name can-${CI_PROJECT_NAME}
+        --resource-name ${K8S_DEPLOYMENT_NAME}
